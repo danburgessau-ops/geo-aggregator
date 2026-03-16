@@ -45,7 +45,12 @@ def get_session():
 def main():
     parser = argparse.ArgumentParser(description="Run pothole detection pipeline")
     parser.add_argument("--bbox", required=True, help="minx,miny,maxx,maxy")
-    parser.add_argument("--weights", default="yolov8n.pt", help="Path to YOLOv8 weights file")
+    _default_weights = (
+        "runs/detect/rdd2022/weights/best.pt"
+        if os.path.exists("runs/detect/rdd2022/weights/best.pt")
+        else "yolo11s.pt"
+    )
+    parser.add_argument("--weights", default=_default_weights, help="Path to YOLOv8 weights file")
     parser.add_argument("--limit", type=int, default=0, help="Max images to process (0 = unlimited)")
     parser.add_argument("--conf", type=float, default=0.4, help="Detection confidence threshold")
     args = parser.parse_args()

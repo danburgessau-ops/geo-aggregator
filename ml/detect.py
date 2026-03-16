@@ -9,16 +9,30 @@ import requests
 from PIL import Image
 from ultralytics import YOLO
 
-# RDD2022 damage class names as labelled in the dataset
-DAMAGE_CLASSES = {0: "pothole", 1: "crack_longitudinal", 2: "crack_transverse", 3: "crack_alligator"}
+# RDD2022 damage class IDs (must match train.py CLASS_NAMES order)
+DAMAGE_CLASSES = {
+    0: "longitudinal_crack",
+    1: "transverse_crack",
+    2: "alligator_crack",
+    3: "pothole",
+}
+
+# Default to trained weights if available, fall back to base model
+DEFAULT_WEIGHTS = (
+    "runs/detect/rdd2022/weights/best.pt"
+    if __import__("os").path.exists("runs/detect/rdd2022/weights/best.pt")
+    else "yolo11s.pt"
+)
 
 _model: YOLO | None = None
+_model_weights: str = ""
 
 
-def get_model(weights: str = "yolov8n.pt") -> YOLO:
-    global _model
-    if _model is None:
+def get_model(weights: str = DEFAULT_WEIGHTS) -> YOLO:
+    global _model, _model_weights
+    if _model is None or weights != _model_weights:
         _model = YOLO(weights)
+        _model_weights = weights
     return _model
 
 
@@ -28,7 +42,7 @@ class Detection:
     confidence: float
 
 
-def detect_damage(thumb_url: str, weights: str = "yolov8n.pt", conf_threshold: float = 0.4) -> list[Detection]:
+def detect_damage(thumb_url: str, weights: str = DEFAULT_WEIGHTS, conf_threshold: float = 0.4) -> list[Detection]:
     """Download thumbnail and return list of damage detections."""
     try:
         resp = requests.get(thumb_url, timeout=15)
