@@ -1,0 +1,8 @@
+ultralytics==8.2.18
+Pillow==10.3.0
+requests==2.32.2
+shapely==2.0.4
+sqlalchemy==2.0.30
+geoalchemy2==0.15.1
+psycopg2-binary==2.9.9
+python-dotenv==1.0.1
