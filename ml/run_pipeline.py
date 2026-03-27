@@ -46,14 +46,18 @@ def main():
     parser = argparse.ArgumentParser(description="Run pothole detection pipeline")
     parser.add_argument("--bbox", required=True, help="minx,miny,maxx,maxy")
     _default_weights = (
-        "runs/detect/rdd2022/weights/best.pt"
-        if os.path.exists("runs/detect/rdd2022/weights/best.pt")
+        "runs/detect/runs/detect/rdd2022/weights/best.pt"
+        if os.path.exists("runs/detect/runs/detect/rdd2022/weights/best.pt")
         else "yolo11s.pt"
     )
     parser.add_argument("--weights", default=_default_weights, help="Path to YOLOv8 weights file")
     parser.add_argument("--limit", type=int, default=0, help="Max images to process (0 = unlimited)")
     parser.add_argument("--conf", type=float, default=0.4, help="Detection confidence threshold")
+    parser.add_argument("--captured-after", default=None, help="Skip images captured before this date (YYYY-MM-DD)")
     args = parser.parse_args()
+
+    from datetime import date
+    captured_after = date.fromisoformat(args.captured_after) if args.captured_after else None
 
     minx, miny, maxx, maxy = map(float, args.bbox.split(","))
     session = get_session()
@@ -62,9 +66,13 @@ def main():
     stored = 0
 
     print(f"Scanning bbox {args.bbox}...")
+    if captured_after:
+        print(f"  Skipping images captured before {captured_after}")
     image_stream = fetch_images(minx, miny, maxx, maxy)
     for img in image_stream:
         if not img.thumb_url:
+            continue
+        if captured_after and img.captured_at and img.captured_at.date() < captured_after:
             continue
 
         processed += 1

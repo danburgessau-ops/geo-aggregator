@@ -35,7 +35,7 @@ def _get_token() -> str:
 def _fetch_tile(token: str, minx: float, miny: float, maxx: float, maxy: float) -> Generator[MapillaryImage, None, None]:
     """Fetch all images for a single tile (must be within Mapillary area limit)."""
     bbox = f"{minx},{miny},{maxx},{maxy}"
-    fields = "id,geometry,captured_at,thumb_256_url"
+    fields = "id,geometry,captured_at,thumb_2048_url"
     after = None
 
     while True:
@@ -56,7 +56,7 @@ def _fetch_tile(token: str, minx: float, miny: float, maxx: float, maxy: float) 
                 lon=coords[0],
                 lat=coords[1],
                 captured_at=captured,
-                thumb_url=feature.get("thumb_256_url"),
+                thumb_url=feature.get("thumb_2048_url"),
             )
 
         cursor = data.get("paging", {}).get("cursors", {}).get("after")

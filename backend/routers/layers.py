@@ -54,10 +54,21 @@ def get_damage_image(feature_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/road_damage", response_model=GeoJSONCollection)
-def get_road_damage(bbox: str = Query(..., description="minx,miny,maxx,maxy"), db: Session = Depends(get_db)):
+def get_road_damage(
+    bbox: str = Query(..., description="minx,miny,maxx,maxy"),
+    captured_from: str | None = Query(None, description="ISO date e.g. 2022-01-01"),
+    captured_to: str | None = Query(None, description="ISO date e.g. 2024-12-31"),
+    db: Session = Depends(get_db),
+):
+    from datetime import date
     minx, miny, maxx, maxy = _parse_bbox(bbox)
     envelope = ST_MakeEnvelope(minx, miny, maxx, maxy, 4326)
-    rows = db.query(RoadDamage).filter(ST_Intersects(RoadDamage.geometry, envelope)).limit(5000).all()
+    q = db.query(RoadDamage).filter(ST_Intersects(RoadDamage.geometry, envelope))
+    if captured_from:
+        q = q.filter(RoadDamage.captured_at >= date.fromisoformat(captured_from))
+    if captured_to:
+        q = q.filter(RoadDamage.captured_at <= date.fromisoformat(captured_to))
+    rows = q.limit(5000).all()
     features = [
         GeoJSONFeature(
             geometry=json.loads(db.scalar(ST_AsGeoJSON(r.geometry))),

@@ -27,13 +27,19 @@ function BoundsTracker({ onBoundsChange }) {
   return null;
 }
 
-export default function MapView({ activeLayers, onFeatureClick }) {
+export default function MapView({ activeLayers, onFeatureClick, dateFilter }) {
   const [bounds, setBounds] = useState(null);
 
   const handleBoundsChange = useCallback((b) => setBounds(b), []);
 
+  const pad = (n) => String(n).padStart(2, "0");
+  const damageParams = dateFilter ? {
+    captured_from: `${dateFilter.fromYear}-${pad(dateFilter.fromMonth)}-01`,
+    captured_to: `${dateFilter.toYear}-${pad(dateFilter.toMonth)}-31`,
+  } : {};
+
   const roads = useLayerData("roads", bounds, activeLayers.includes("roads"));
-  const damage = useLayerData("road_damage", bounds, activeLayers.includes("road_damage"));
+  const damage = useLayerData("road_damage", bounds, activeLayers.includes("road_damage"), damageParams);
   const rainfall = useLayerData("rainfall", bounds, activeLayers.includes("rainfall"));
 
   const onEachRoad = (feature, layer) => {

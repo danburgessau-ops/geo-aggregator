@@ -21,16 +21,16 @@ Use with pipeline:
 """
 import argparse
 import os
-import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 
 
 FIGSHARE_URL = "https://ndownloader.figshare.com/files/38030910"
 DATASET_ZIP = "datasets/RDD2022_released_through_CRDDC2022.zip"
-DATASET_DIR = "datasets/RDD2022"
+DATASET_DIR = "datasets/RDD2022_extracted"
 
 # RDD2022 class mapping (PascalVOC name → YOLO integer class id)
 CLASS_MAP = {
@@ -41,8 +41,8 @@ CLASS_MAP = {
 }
 CLASS_NAMES = ["longitudinal_crack", "transverse_crack", "alligator_crack", "pothole"]
 
-# All available country subsets inside the zip
-ALL_COUNTRIES = ["Japan", "India", "Czech", "Norway", "United_States", "China"]
+# Country names as they appear inside the zip
+ALL_COUNTRIES = ["Japan", "India", "Czech", "Norway", "United_States", "China_Drone", "China_MotorBike"]
 
 
 # ---------------------------------------------------------------------------
@@ -56,20 +56,50 @@ def download_dataset(dest_zip: str):
         return
     print(f"Downloading RDD2022 (~13 GB) from Figshare...")
     print("  This will take a while. wget will resume if interrupted.")
-    # wget -c = resume, --show-progress = progress bar
-    result = subprocess.run(
+    subprocess.run(
         ["wget", "-c", "--show-progress", "-O", dest_zip, FIGSHARE_URL],
         check=True,
     )
 
 
-def extract_dataset(zip_path: str, dest_dir: str):
-    if os.path.exists(dest_dir):
+def extract_dataset(zip_path: str, dest_dir: str, countries: list[str]):
+    """Extract the nested zip structure using Python's zipfile (unzip can't read this file)."""
+    dest = Path(dest_dir)
+    # Check if already extracted by looking for at least one country dir
+    if any((dest / c).exists() for c in countries):
         print(f"Dataset already extracted at {dest_dir}  (skipping)")
         return
-    print(f"Extracting {zip_path} → {dest_dir}/  ...")
-    os.makedirs(dest_dir, exist_ok=True)
-    subprocess.run(["unzip", "-q", zip_path, "-d", dest_dir], check=True)
+
+    dest.mkdir(parents=True, exist_ok=True)
+    print(f"Extracting {zip_path}  (nested zip format, using Python zipfile)...")
+    tmp_dir = dest / "_tmp_inner"
+    tmp_dir.mkdir(exist_ok=True)
+
+    with zipfile.ZipFile(zip_path) as outer:
+        inner_zips = [n for n in outer.namelist() if n.endswith(".zip")]
+        for inner_name in inner_zips:
+            country = Path(inner_name).stem  # e.g. "Japan"
+            if country not in countries:
+                print(f"  Skipping {country} (not in selected countries)")
+                continue
+            if (dest / country).exists():
+                print(f"  {country}: already extracted, skipping")
+                continue
+            print(f"  Extracting {country}...", end=" ", flush=True)
+            # Stream inner zip to a temp file on disk (avoids loading GB into RAM)
+            tmp_zip = tmp_dir / f"{country}.zip"
+            with outer.open(inner_name) as src, open(tmp_zip, "wb") as dst:
+                while chunk := src.read(8 * 1024 * 1024):  # 8 MB chunks
+                    dst.write(chunk)
+            with zipfile.ZipFile(tmp_zip) as inner:
+                inner.extractall(dest)
+            tmp_zip.unlink()
+            print("done")
+
+    # Clean up temp dir
+    if tmp_dir.exists():
+        tmp_dir.rmdir()
+
     print("Extraction complete.")
 
 
@@ -154,12 +184,6 @@ def convert_all(dataset_dir: str, yolo_dir: str, countries: list[str]) -> str:
     rdd_root = Path(dataset_dir)
     yolo_root = Path(yolo_dir)
 
-    # Locate the actual country directories (may be nested one level deeper)
-    train_img = yolo_root / "images" / "train"
-    train_lbl = yolo_root / "labels" / "train"
-    val_img   = yolo_root / "images" / "val"
-    val_lbl   = yolo_root / "labels" / "val"
-
     if (yolo_root / "data.yaml").exists():
         print(f"YOLO dataset already exists at {yolo_dir}, skipping conversion.")
         return str(yolo_root / "data.yaml")
@@ -167,12 +191,11 @@ def convert_all(dataset_dir: str, yolo_dir: str, countries: list[str]) -> str:
     print(f"Converting PascalVOC annotations to YOLO format...")
     total = 0
     for country in countries:
-        # The zip extracts to a top-level folder; search for it
-        candidates = list(rdd_root.rglob(f"{country}/train"))
-        if not candidates:
-            print(f"  WARNING: country dir not found for {country}")
+        # Structure: dest_dir/Country/train/images/ and dest_dir/Country/train/annotations/xmls/
+        country_train = rdd_root / country / "train"
+        if not country_train.exists():
+            print(f"  WARNING: {country}/train not found, skipping")
             continue
-        country_train = candidates[0].parent
         print(f"  {country}: ", end="", flush=True)
 
         # 90% train, 10% val split per country
@@ -208,8 +231,8 @@ def convert_all(dataset_dir: str, yolo_dir: str, countries: list[str]) -> str:
                 count += 1
             return count
 
-        n_train = convert_subset(train_xmls, train_img, train_lbl)
-        n_val   = convert_subset(val_xmls,   val_img,   val_lbl)
+        n_train = convert_subset(train_xmls, yolo_root / "images" / "train", yolo_root / "labels" / "train")
+        n_val   = convert_subset(val_xmls,   yolo_root / "images" / "val",   yolo_root / "labels" / "val")
         print(f"{n_train} train, {n_val} val")
         total += n_train + n_val
 
@@ -263,11 +286,10 @@ def train(yaml_path: str, model: str, epochs: int, imgsz: int, batch: int, devic
 # ---------------------------------------------------------------------------
 
 def main():
-    parser = argparse.ArgumentParser(description="Train YOLOv8 on RDD2022 (Figshare, free)")
+    parser = argparse.ArgumentParser(description="Train YOLOv11 on RDD2022 (Figshare, free)")
     parser.add_argument("--skip-download", action="store_true",
                         help="Skip download if zip already exists")
     parser.add_argument("--country", nargs="+", default=ALL_COUNTRIES,
-                        choices=ALL_COUNTRIES, metavar="COUNTRY",
                         help=f"Countries to include. Default: all. Choices: {ALL_COUNTRIES}")
     parser.add_argument("--model",  default="yolo11s.pt",
                         help="Base weights: yolo11s.pt / yolo11m.pt / yolo11n.pt")
@@ -288,7 +310,7 @@ def main():
             sys.exit(1)
 
     # Step 2: extract
-    extract_dataset(DATASET_ZIP, DATASET_DIR)
+    extract_dataset(DATASET_ZIP, DATASET_DIR, args.country)
 
     # Step 3: convert XML → YOLO
     yolo_dir = "datasets/rdd2022_yolo"

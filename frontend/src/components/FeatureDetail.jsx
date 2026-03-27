@@ -19,12 +19,14 @@ export default function FeatureDetail({ feature, onClose }) {
         </tbody>
       </table>
       {p.image_url && (
-        <img
-          src={`http://localhost:8000${p.image_url}`}
-          alt="Street view"
-          style={styles.thumb}
-          onError={(e) => { e.target.style.display = "none"; }}
-        />
+        <a href={`http://localhost:8000${p.image_url}`} target="_blank" rel="noreferrer">
+          <img
+            src={`http://localhost:8000${p.image_url}`}
+            alt="Street view"
+            style={styles.thumb}
+            onError={(e) => { e.target.style.display = "none"; }}
+          />
+        </a>
       )}
     </div>
   );
